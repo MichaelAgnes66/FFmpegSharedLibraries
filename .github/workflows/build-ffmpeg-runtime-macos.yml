@@ -44,6 +44,8 @@ jobs:
           set -euo pipefail
           PACKAGE="$(mktemp -d "$ROOT/shared-verify.XXXXXX")"
           unzip -q "$ROOT/artifacts/ffmpeg-runtime-${{ matrix.arch }}-$LICENSE_FLAVOR-shared-$FFMPEG_VERSION.zip" -d "$PACKAGE"
+          "$PACKAGE/ffmpeg" -version >/dev/null
+          "$PACKAGE/ffprobe" -version >/dev/null
           expected_arch="x86_64"
           if [ "${{ matrix.arch }}" = "osx-arm64" ]; then expected_arch="arm64"; fi
           for dylib in "$PACKAGE"/*.dylib; do

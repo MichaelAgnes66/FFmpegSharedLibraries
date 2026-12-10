@@ -12,7 +12,7 @@ GitHub Actions workflows for building FFmpeg shared-library runtimes and static 
 - `ubuntu-24.04-arm`: linux-arm64 `.so` (glibc 2.39 baseline)
 - Alpine 3.22.2 x64/arm64: `linux-musl-x64` and `linux-musl-arm64` shared runtimes plus static development SDKs
 
-Each runtime contains seven FFmpeg shared libraries. libass is linked statically into libavfilter, which also exports its public API; no separate libass runtime file is needed.
+Each shared runtime contains seven FFmpeg shared libraries plus the `ffmpeg` and `ffprobe` executables. The executables resolve the packaged libraries relative to themselves. libass is linked statically into libavfilter, which also exports its public API; no separate libass runtime file is needed.
 
 - `libuavs3d` is always built from source as a static dependency and linked into FFmpeg. AArch64 builds use its NEON assembly and dispatch (`patches/uavs3d/0001-arm64-windows-coff-assembly-and-cmake-arch.patch` keeps the shared `function` macro assembling for Windows COFF and lets CMake match the `ARM64` processor value reported on Windows-on-ARM runners; ELF and Mach-O behavior is unchanged).
 - `libdavs2` (`davs2-10bit`) is built from source and linked statically when `license_flavor=gpl`. On AArch64 the NEON primitives come from the intrinsics patches; the upstream hand-written assembly stays disabled (upstream `configure` already forces `asm="no"` on Darwin, and the fork ships no `source/common/aarch64` assembly sources, so Linux/Windows arm64 builds pass `--disable-asm`). On macOS Intel, upstream's Darwin branch disables assembly too, so 10-bit decoding runs on the portable C path there.

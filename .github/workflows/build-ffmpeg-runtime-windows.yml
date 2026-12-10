@@ -68,6 +68,8 @@ jobs:
           set -euo pipefail
           PACKAGE="$(mktemp -d "$ROOT/shared-verify.XXXXXX")"
           unzip -q "$ROOT/artifacts/ffmpeg-runtime-win64-$LICENSE_FLAVOR-shared-$FFMPEG_VERSION.zip" -d "$PACKAGE"
+          "$PACKAGE/ffmpeg.exe" -version > /dev/null
+          "$PACKAGE/ffprobe.exe" -version > /dev/null
           gcc -O2 -Wall -Wextra -I"$ROOT/install/include" -I"$ROOT/subtitle-install/include" -I"$ROOT/disc-install/include" tools/verify_runtime.c \
             -L"$ROOT/install/lib" -lavformat -lavcodec -lavutil \
             -lavdevice -lavfilter -lswscale -lswresample \
@@ -172,6 +174,8 @@ jobs:
               exit 1
             fi
           done
+          "$PACKAGE/ffmpeg.exe" -version > /dev/null
+          "$PACKAGE/ffprobe.exe" -version > /dev/null
           clang -O2 -Wall -Wextra -I"$ROOT/install/include" -I"$ROOT/subtitle-install/include" -I"$ROOT/disc-install/include" tools/verify_runtime.c \
             -L"$ROOT/install/lib" -lavformat -lavcodec -lavutil \
             -lavdevice -lavfilter -lswscale -lswresample \

@@ -417,7 +417,6 @@ CONFIGURE_FLAGS=(
   --pkg-config-flags=--static
   "${FFMPEG_LINKAGE_FLAGS[@]}"
   --enable-pthreads
-  --disable-programs
   --disable-doc
   --disable-debug
   --enable-pic
@@ -461,6 +460,17 @@ make -j"$CPU_COUNT"
 make install
 
 popd >/dev/null
+
+for executable in ffmpeg ffprobe; do
+  source_path="$INSTALL_ROOT/bin/$executable"
+  if [[ ! -f "$source_path" ]]; then
+    echo "Missing expected FFmpeg executable: $source_path" >&2
+    exit 1
+  fi
+  cp "$source_path" "$RUNTIME_ROOT/$executable"
+  chmod u+w "$RUNTIME_ROOT/$executable"
+  patchelf --set-rpath '$ORIGIN' "$RUNTIME_ROOT/$executable"
+done
 
 if [[ "$TARGET_IS_MUSL" == true ]]; then
   for component in avutil avcodec avformat avfilter avdevice swscale swresample; do
@@ -555,6 +565,8 @@ if [[ "$TARGET_IS_MUSL" == true ]]; then
     cat "$WORK_ROOT/musl-toolchain-manifest.txt"
     echo "Bundled shared objects:"
     find "$RUNTIME_ROOT" -maxdepth 1 -type f -name '*.so.*' -print | sort
+    echo "Bundled executables:"
+    find "$RUNTIME_ROOT" -maxdepth 1 -type f \( -name ffmpeg -o -name ffprobe \) -print | sort
     echo "Dependency report:"
     for so_file in "$RUNTIME_ROOT"/*.so.*; do
       echo "## $(basename "$so_file")"
@@ -581,7 +593,7 @@ if [[ "$TARGET_IS_MUSL" == true ]]; then
   rm -f -- "$ARTIFACT_PATH"
   (
     cd "$RUNTIME_ROOT"
-    zip -qj "$ARTIFACT_PATH" ./*.so.*
+    zip -qj "$ARTIFACT_PATH" ./*.so.* ./ffmpeg ./ffprobe
   )
   echo "Created artifact: $ARTIFACT_PATH"
 
@@ -656,6 +668,9 @@ is_system_so() {
   echo "Bundled shared objects:"
   find "$RUNTIME_ROOT" -maxdepth 1 -type f -name '*.so.*' -print | sort
   echo
+  echo "Bundled executables:"
+  find "$RUNTIME_ROOT" -maxdepth 1 -type f \( -name ffmpeg -o -name ffprobe \) -print | sort
+  echo
   echo "Dependency report:"
   for so_file in "$RUNTIME_ROOT"/*.so.*; do
     echo "## $(basename "$so_file")"
@@ -682,7 +697,7 @@ done
 rm -f -- "$ARTIFACT_PATH"
 (
   cd "$PACKAGE_ROOT"
-  zip -qj "$ARTIFACT_PATH" ./*.so.*
+  zip -qj "$ARTIFACT_PATH" ./*.so.* ./ffmpeg ./ffprobe
 )
 echo "Created artifact: $ARTIFACT_PATH"
 

@@ -324,7 +324,6 @@ CONFIGURE_FLAGS=(
   --enable-shared
   --enable-pthreads
   --enable-static
-  --disable-programs
   --disable-doc
   --disable-debug
   --enable-pic
@@ -369,6 +368,18 @@ make -j"$CPU_COUNT"
 make install
 
 popd >/dev/null
+
+for executable in ffmpeg ffprobe; do
+  source_path="$INSTALL_ROOT/bin/$executable"
+  if [[ ! -f "$source_path" ]]; then
+    echo "Missing expected FFmpeg executable: $source_path" >&2
+    exit 1
+  fi
+  cp "$source_path" "$RUNTIME_ROOT/$executable"
+  chmod u+w "$RUNTIME_ROOT/$executable"
+  install_name_tool -add_rpath "@loader_path" "$RUNTIME_ROOT/$executable"
+  codesign --force --sign - "$RUNTIME_ROOT/$executable"
+done
 
 for library_name in "${LIBRARY_NAMES[@]}"; do
   source_path="$INSTALL_ROOT/lib/$library_name"
@@ -437,6 +448,9 @@ done
   echo "Bundled dylibs:"
   find "$RUNTIME_ROOT" -maxdepth 1 -type f -name '*.dylib' -print | sort
   echo
+  echo "Bundled executables:"
+  find "$RUNTIME_ROOT" -maxdepth 1 -type f \( -name ffmpeg -o -name ffprobe \) -print | sort
+  echo
   echo "Dependency report:"
   for dylib in "$RUNTIME_ROOT"/*.dylib; do
     echo "## $(basename "$dylib")"
@@ -467,7 +481,7 @@ done
 rm -f -- "$ARTIFACT_PATH"
 (
   cd "$PACKAGE_ROOT"
-  zip -qj "$ARTIFACT_PATH" ./*.dylib
+  zip -qj "$ARTIFACT_PATH" ./*.dylib ./ffmpeg ./ffprobe
 )
 echo "Created artifact: $ARTIFACT_PATH"
 
