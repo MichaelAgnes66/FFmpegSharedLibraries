@@ -187,11 +187,16 @@ implementation symbols remain internal. The runtime manifest records versions.
 
 ## Static development packages
 
-Each workflow verifies and uploads two ZIPs as separate GitHub Actions
-artifacts. The `-shared-` ZIP is the seven-library runtime. The `-static-` ZIP
-contains the seven FFmpeg archives, their third-party static dependencies,
-public FFmpeg/libass/disc headers, a build manifest and a relocatable
-`ffmpeg-static` pkg-config module.
+Each workflow uploads a `-shared-` ZIP with the seven-library runtime and a
+`-static-` ZIP with the development package. The static package contains the
+seven FFmpeg archives, their third-party static dependencies, public
+FFmpeg/libass/disc headers, a build manifest and a relocatable `ffmpeg-static`
+pkg-config module.
+
+Windows workflows also upload a `-standalone-` ZIP containing `ffmpeg.exe` and
+`ffprobe.exe` built against static FFmpeg and third-party libraries. These
+executables need only Windows system DLLs; they do not require the FFmpeg
+runtime DLLs or other bundled DLLs.
 
 Use GCC on the existing glibc Linux packages (x64 or arm64), Clang on macOS
 (arm64 or Intel), or the matching MSYS2 toolchain on Windows (`MINGW64` GCC for
