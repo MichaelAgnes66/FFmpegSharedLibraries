@@ -187,16 +187,16 @@ implementation symbols remain internal. The runtime manifest records versions.
 
 ## Static development packages
 
-Each workflow uploads a `-shared-` ZIP with the seven-library runtime and a
-`-static-` ZIP with the development package. The static package contains the
-seven FFmpeg archives, their third-party static dependencies, public
-FFmpeg/libass/disc headers, a build manifest and a relocatable `ffmpeg-static`
-pkg-config module.
+Each workflow uploads a `-shared-` ZIP with the seven-library runtime, a
+`-static-` ZIP with the development package, and a `-standalone-` ZIP with the
+`ffmpeg` and `ffprobe` executables. The static package contains the seven FFmpeg
+archives, their third-party static dependencies, public FFmpeg/libass/disc
+headers, a build manifest and a relocatable `ffmpeg-static` pkg-config module.
 
-Windows workflows also upload a `-standalone-` ZIP containing `ffmpeg.exe` and
-`ffprobe.exe` built against static FFmpeg and third-party libraries. These
-executables need only Windows system DLLs; they do not require the FFmpeg
-runtime DLLs or other bundled DLLs.
+The standalone Linux executables are fully static. macOS executables statically
+link FFmpeg and third-party libraries and rely only on Apple system libraries
+and frameworks. Windows executables rely only on Windows system DLLs. None
+requires the FFmpeg runtime libraries or other bundled third-party libraries.
 
 Use GCC on the existing glibc Linux packages (x64 or arm64), Clang on macOS
 (arm64 or Intel), or the matching MSYS2 toolchain on Windows (`MINGW64` GCC for
@@ -214,11 +214,11 @@ On Windows, use `gcc`/`clang` and `pkgconf` for this command, matching the
 target's toolchain. On macOS, use `clang` and target macOS 14.0 or later. The
 static package still uses platform system libraries and frameworks.
 
-Linux and macOS build both library types from a single FFmpeg configuration.
-Windows builds FFmpeg twice with shared and static configurations and reuses
-the same third-party archives. Each ZIP is extracted into its own directory
-for verification before its upload. Linux CI checks the shared libraries and
-the statically linked verifier for required glibc symbol versions above 2.39.
+Linux and macOS build the shared runtime and standalone executables from
+separate FFmpeg configurations; their static SDKs reuse the archives from the
+shared build. Windows builds FFmpeg twice with shared and static configurations
+and reuses the same third-party archives. Linux CI checks the shared libraries
+and static executables for required glibc symbol versions above 2.39.
 
 ### Linux musl static SDKs
 

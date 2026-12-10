@@ -83,12 +83,15 @@ ENCODER_INSTALL_ROOT="$WORK_ROOT/encoder-install"
 DISC_INSTALL_ROOT="$WORK_ROOT/disc-install"
 FFMPEG_DISC_EMBED_PATCH_PATH="$REPO_ROOT/patches/ffmpeg/0007-embed-disc-libraries-in-avformat.patch"
 INSTALL_ROOT="$WORK_ROOT/install"
+STANDALONE_SOURCE_DIR="$SOURCE_ROOT/ffmpeg-standalone-$FFMPEG_VERSION"
+STANDALONE_INSTALL_ROOT="$WORK_ROOT/standalone-install"
 PACKAGE_ROOT="$WORK_ROOT/package"
 RUNTIME_ROOT="$PACKAGE_ROOT"
 ARTIFACT_ROOT="$WORK_ROOT/artifacts"
 PACKAGE_NAME="ffmpeg-runtime-$TARGET_ARCH-$LICENSE_FLAVOR-shared-$FFMPEG_VERSION"
 ARTIFACT_PATH="$ARTIFACT_ROOT/$PACKAGE_NAME.zip"
 STATIC_ARTIFACT_PATH="$ARTIFACT_ROOT/${PACKAGE_NAME/-shared-/-static-}.zip"
+STANDALONE_ARTIFACT_PATH="$ARTIFACT_ROOT/ffmpeg-runtime-$TARGET_ARCH-$LICENSE_FLAVOR-standalone-$FFMPEG_VERSION.zip"
 CPU_COUNT="${BUILD_JOBS:-$(nproc)}"
 PKG_CONFIG_BIN="${PKG_CONFIG_BIN:-pkg-config}"
 ENABLE_LIBDAVS2=false
@@ -217,7 +220,8 @@ patch -d "$SOURCE_DIR" -p1 --batch --forward --fuzz=0 <"$FFMPEG_DISC_EMBED_PATCH
 patch -d "$SOURCE_DIR" -p1 --batch --forward --fuzz=0 --dry-run <"$FFMPEG_AV3A_METADATA_PATCH_PATH" >/dev/null
 patch -d "$SOURCE_DIR" -p1 --batch --forward --fuzz=0 <"$FFMPEG_AV3A_METADATA_PATCH_PATH"
 
-rm -rf "$INSTALL_ROOT" "$PACKAGE_ROOT" "$UAVS3D_INSTALL_ROOT" "$UAVS3D_SOURCE_DIR" "$DAVS2_INSTALL_ROOT" "$DAVS2_SOURCE_DIR"
+rm -rf "$INSTALL_ROOT" "$STANDALONE_INSTALL_ROOT" "$STANDALONE_SOURCE_DIR" "$PACKAGE_ROOT" \
+  "$UAVS3D_INSTALL_ROOT" "$UAVS3D_SOURCE_DIR" "$DAVS2_INSTALL_ROOT" "$DAVS2_SOURCE_DIR"
 mkdir -p "$INSTALL_ROOT" "$RUNTIME_ROOT" "$UAVS3D_INSTALL_ROOT"
 
 git init "$UAVS3D_SOURCE_DIR" >/dev/null
@@ -400,22 +404,22 @@ export PKG_CONFIG_PATH="$(IFS=:; echo "${PKG_CONFIG_PATH_ENTRIES[*]}")${PKG_CONF
 export LDFLAGS="-L$ENCODER_INSTALL_ROOT/lib -L$UAVS3D_INSTALL_ROOT/lib${LDFLAGS:+ $LDFLAGS}"
 export CPPFLAGS="${CPPFLAGS_ENTRIES[*]}${CPPFLAGS:+ $CPPFLAGS}"
 
+rm -rf "$STANDALONE_SOURCE_DIR" "$STANDALONE_INSTALL_ROOT"
+cp -R "$SOURCE_DIR" "$STANDALONE_SOURCE_DIR"
+
 pushd "$SOURCE_DIR" >/dev/null
 
-FFMPEG_LINKAGE_FLAGS=(--enable-shared --enable-static)
 FFMPEG_RUNTIME_FLAGS=(-static-libgcc)
 if [[ "$TARGET_IS_MUSL" == true ]]; then
   FFMPEG_RUNTIME_FLAGS+=(-static-libstdc++)
 fi
 CONFIGURE_FLAGS=(
-  --prefix="$INSTALL_ROOT"
   --arch="$([[ "$BUILD_ARCH" == "linux-arm64" ]] && echo aarch64 || echo x86_64)"
   --target-os=linux
   --cc=gcc
   --cxx=g++
   --pkg-config="$PKG_CONFIG_BIN"
   --pkg-config-flags=--static
-  "${FFMPEG_LINKAGE_FLAGS[@]}"
   --enable-pthreads
   --disable-doc
   --disable-debug
@@ -430,7 +434,6 @@ CONFIGURE_FLAGS=(
   --disable-indevs
   --disable-outdevs
   --disable-devices
-  "--extra-ldflags=${FFMPEG_RUNTIME_FLAGS[*]}"
 )
 
 if [[ "$LICENSE_FLAVOR" == "gpl" ]]; then
@@ -446,7 +449,8 @@ if [[ "$ENABLE_LIBDAVS2" == true ]]; then
   CONFIGURE_FLAGS+=(--enable-libdavs2)
 fi
 
-if ! ./configure "${CONFIGURE_FLAGS[@]}"; then
+if ! ./configure --prefix="$INSTALL_ROOT" "${CONFIGURE_FLAGS[@]}" \
+  --enable-shared --enable-static "--extra-ldflags=${FFMPEG_RUNTIME_FLAGS[*]}"; then
   if [[ -f ffbuild/config.log ]]; then
     echo "===== ffbuild/config.log (tail 400) =====" >&2
     tail -n 400 ffbuild/config.log >&2
@@ -460,6 +464,48 @@ make -j"$CPU_COUNT"
 make install
 
 popd >/dev/null
+
+pushd "$STANDALONE_SOURCE_DIR" >/dev/null
+STANDALONE_RUNTIME_FLAGS=(-static -static-libgcc -static-libstdc++)
+if ! ./configure --prefix="$STANDALONE_INSTALL_ROOT" "${CONFIGURE_FLAGS[@]}" \
+  --disable-shared --enable-static "--extra-ldflags=${STANDALONE_RUNTIME_FLAGS[*]}"; then
+  if [[ -f ffbuild/config.log ]]; then
+    echo "===== standalone ffbuild/config.log (tail 400) =====" >&2
+    tail -n 400 ffbuild/config.log >&2
+  else
+    echo "Standalone ffbuild/config.log was not generated" >&2
+  fi
+  exit 1
+fi
+bash "$SCRIPT_DIR/verify_encoder_config.sh" config_components.h "$SOFTWARE_ENCODERS"
+make -j"$CPU_COUNT"
+make install
+popd >/dev/null
+
+for executable in ffmpeg ffprobe; do
+  executable_path="$STANDALONE_INSTALL_ROOT/bin/$executable"
+  if [[ ! -s "$executable_path" ]]; then
+    echo "Missing expected standalone FFmpeg executable: $executable_path" >&2
+    exit 1
+  fi
+  if readelf -l "$executable_path" | grep -q 'INTERP'; then
+    echo "Standalone executable unexpectedly has a PT_INTERP: $executable" >&2
+    exit 1
+  fi
+  if readelf -d "$executable_path" 2>/dev/null | grep -q '(NEEDED)'; then
+    echo "Standalone executable unexpectedly has dynamic dependencies: $executable" >&2
+    readelf -d "$executable_path" >&2
+    exit 1
+  fi
+  bash "$SCRIPT_DIR/verify_linux_glibc.sh" "$executable_path"
+  "$executable_path" -version >/dev/null
+done
+rm -f -- "$STANDALONE_ARTIFACT_PATH"
+(
+  cd "$STANDALONE_INSTALL_ROOT/bin"
+  zip -qj "$STANDALONE_ARTIFACT_PATH" ./ffmpeg ./ffprobe
+)
+echo "Created standalone artifact: $STANDALONE_ARTIFACT_PATH"
 
 for executable in ffmpeg ffprobe; do
   source_path="$INSTALL_ROOT/bin/$executable"

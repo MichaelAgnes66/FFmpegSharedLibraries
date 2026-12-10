@@ -57,6 +57,32 @@ jobs:
             -v "$GITHUB_WORKSPACE:/src" -v "$ROOT:/work" -w /src "$MUSL_IMAGE" \
             bash tools/verify_ffmpeg_shared_musl.sh "${{ matrix.target }}" "$PACKAGE" /work/build
 
+      - name: Verify standalone executables
+        id: verify-standalone
+        run: |
+          ROOT="$RUNNER_TEMP/$WORK_ROOT_DIR"
+          set -euo pipefail
+          PACKAGE="$(mktemp -d "$ROOT/standalone-verify.XXXXXX")"
+          unzip -q "$ROOT/build/artifacts/ffmpeg-runtime-${{ matrix.target }}-$LICENSE_FLAVOR-standalone-$FFMPEG_VERSION.zip" -d "$PACKAGE"
+          expected_machine="AArch64"
+          if [ "${{ matrix.target }}" = "linux-musl-x64" ]; then expected_machine="Advanced Micro Devices X86-64"; fi
+          for executable in "$PACKAGE/ffmpeg" "$PACKAGE/ffprobe"; do
+            machine="$(readelf -h "$executable" | awk '/Machine:/{sub(/^.*Machine:[[:space:]]*/, ""); print}')"
+            if [ "$machine" != "$expected_machine" ]; then
+              echo "Unexpected ELF architecture in $executable: $machine" >&2
+              exit 1
+            fi
+            if readelf -l "$executable" | grep -q 'INTERP'; then
+              echo "Unexpected PT_INTERP in standalone executable: $executable" >&2
+              exit 1
+            fi
+            if readelf -d "$executable" 2>/dev/null | grep -q '(NEEDED)'; then
+              echo "Unexpected dynamic dependency in standalone executable: $executable" >&2
+              exit 1
+            fi
+            "$executable" -version >/dev/null
+          done
+
       - name: Run x64 static verifier on glibc Linux host
         if: ${{ matrix.target == 'linux-musl-x64' }}
         run: |
@@ -105,5 +131,14 @@ jobs:
         with:
           name: ffmpeg-runtime-${{ matrix.target }}-${{ env.LICENSE_FLAVOR }}-shared-${{ env.FFMPEG_VERSION }}
           path: ${{ runner.temp }}/ffmpeg-musl-sdk-build/build/artifacts/ffmpeg-runtime-${{ matrix.target }}-${{ env.LICENSE_FLAVOR }}-shared-${{ env.FFMPEG_VERSION }}.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload standalone artifact
+        if: ${{ !cancelled() && steps.verify-standalone.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-runtime-${{ matrix.target }}-${{ env.LICENSE_FLAVOR }}-standalone-${{ env.FFMPEG_VERSION }}
+          path: ${{ runner.temp }}/ffmpeg-musl-sdk-build/build/artifacts/ffmpeg-runtime-${{ matrix.target }}-${{ env.LICENSE_FLAVOR }}-standalone-${{ env.FFMPEG_VERSION }}.zip
           if-no-files-found: error
           retention-days: 14
