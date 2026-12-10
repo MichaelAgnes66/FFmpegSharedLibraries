@@ -74,6 +74,7 @@ RUNTIME_ROOT="$PACKAGE_ROOT"
 ARTIFACT_ROOT="$WORK_ROOT/artifacts"
 PACKAGE_NAME="ffmpeg-runtime-$TARGET_ARCH-$LICENSE_FLAVOR-shared-$FFMPEG_VERSION"
 ARTIFACT_PATH="$ARTIFACT_ROOT/$PACKAGE_NAME.zip"
+STANDALONE_ARTIFACT_PATH="$ARTIFACT_ROOT/ffmpeg-runtime-$TARGET_ARCH-$LICENSE_FLAVOR-standalone-$FFMPEG_VERSION.zip"
 PKG_CONFIG_BIN="${PKG_CONFIG_BIN:-pkgconf}"
 CPU_COUNT="${BUILD_JOBS:-$(nproc)}"
 ENABLE_LIBDAVS2=false
@@ -112,6 +113,22 @@ SYSTEM_DLL_PATTERNS=(
   UUID.DLL
   WS2_32.DLL
   BCRYPT.DLL
+  UCRTBASE.DLL
+  NTDLL.DLL
+  COMDLG32.DLL
+  COMCTL32.DLL
+  IMM32.DLL
+  WINMM.DLL
+  AVRT.DLL
+  D3D11.DLL
+  D3D9.DLL
+  DXGI.DLL
+  DXVA2.DLL
+  MFPLAT.DLL
+  MFREADWRITE.DLL
+  MFUUID.DLL
+  SHLWAPI.DLL
+  VERSION.DLL
   SETUPAPI.DLL
   MSVCRT.DLL
   API-MS-WIN-*.DLL
@@ -619,7 +636,40 @@ rm -f -- "$ARTIFACT_PATH"
 )
 echo "Created artifact: $ARTIFACT_PATH"
 
-build_ffmpeg "$STATIC_SOURCE_DIR" "$STATIC_INSTALL_ROOT" --disable-shared --enable-static --disable-programs
+build_ffmpeg "$STATIC_SOURCE_DIR" "$STATIC_INSTALL_ROOT" --disable-shared --enable-static
 bash "$SCRIPT_DIR/package_ffmpeg_static.sh" windows "$FFMPEG_VERSION" "$LICENSE_FLAVOR" \
   "$WORK_ROOT" "$STATIC_INSTALL_ROOT" "$STATIC_SOURCE_DIR/ffbuild/config.mak" \
   "$ARTIFACT_ROOT/${PACKAGE_NAME/-shared-/-static-}.zip" "$TARGET_ARCH"
+
+for executable in ffmpeg.exe ffprobe.exe; do
+  executable_path="$STATIC_INSTALL_ROOT/bin/$executable"
+  if [[ ! -f "$executable_path" ]]; then
+    echo "Missing expected standalone FFmpeg executable: $executable_path" >&2
+    exit 1
+  fi
+
+  imports="$(dll_dependencies "$executable_path")"
+  if ! printf '%s\n' "$imports" | grep -qi '^kernel32\.dll$'; then
+    echo "Could not parse the system DLL import table of $executable_path" >&2
+    printf '%s\n' "$imports" >&2
+    exit 1
+  fi
+  while IFS= read -r dependency; do
+    [[ -n "$dependency" ]] || continue
+    dependency_upper="$(printf '%s' "$dependency" | tr '[:lower:]' '[:upper:]')"
+    if ! is_system_dll "$dependency_upper"; then
+      echo "Standalone executable has a non-system DLL dependency: $executable -> $dependency" >&2
+      printf 'Imported DLLs:\n%s\n' "$imports" >&2
+      exit 1
+    fi
+  done <<< "$imports"
+
+  "$executable_path" -version >/dev/null
+done
+
+rm -f -- "$STANDALONE_ARTIFACT_PATH"
+(
+  cd "$STATIC_INSTALL_ROOT/bin"
+  zip -qj "$STANDALONE_ARTIFACT_PATH" ./ffmpeg.exe ./ffprobe.exe
+)
+echo "Created standalone artifact: $STANDALONE_ARTIFACT_PATH"

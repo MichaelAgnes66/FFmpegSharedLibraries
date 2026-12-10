@@ -71,6 +71,8 @@ ENCODER_INSTALL_ROOT="$WORK_ROOT/encoder-install"
 DISC_INSTALL_ROOT="$WORK_ROOT/disc-install"
 FFMPEG_DISC_EMBED_PATCH_PATH="$REPO_ROOT/patches/ffmpeg/0007-embed-disc-libraries-in-avformat.patch"
 INSTALL_ROOT="$WORK_ROOT/install"
+STANDALONE_SOURCE_DIR="$SOURCE_ROOT/ffmpeg-standalone-$FFMPEG_VERSION"
+STANDALONE_INSTALL_ROOT="$WORK_ROOT/standalone-install"
 PACKAGE_ROOT="$WORK_ROOT/package"
 RUNTIME_ROOT="$PACKAGE_ROOT"
 ARTIFACT_ROOT="$WORK_ROOT/artifacts"
@@ -103,6 +105,7 @@ LIBRARY_NAMES=(
 
 PACKAGE_NAME="ffmpeg-runtime-$TARGET_ARCH-$LICENSE_FLAVOR-shared-$FFMPEG_VERSION"
 ARTIFACT_PATH="$ARTIFACT_ROOT/$PACKAGE_NAME.zip"
+STANDALONE_ARTIFACT_PATH="$ARTIFACT_ROOT/ffmpeg-runtime-$TARGET_ARCH-$LICENSE_FLAVOR-standalone-$FFMPEG_VERSION.zip"
 
 mkdir -p "$SOURCE_ROOT" "$INSTALL_ROOT" "$RUNTIME_ROOT" "$ARTIFACT_ROOT"
 
@@ -136,7 +139,8 @@ patch -d "$SOURCE_DIR" -p1 --batch --forward --fuzz=0 <"$FFMPEG_DISC_EMBED_PATCH
 patch -d "$SOURCE_DIR" -p1 --batch --forward --fuzz=0 --dry-run <"$FFMPEG_AV3A_METADATA_PATCH_PATH" >/dev/null
 patch -d "$SOURCE_DIR" -p1 --batch --forward --fuzz=0 <"$FFMPEG_AV3A_METADATA_PATCH_PATH"
 
-rm -rf "$INSTALL_ROOT" "$PACKAGE_ROOT" "$UAVS3D_INSTALL_ROOT" "$UAVS3D_SOURCE_DIR" "$DAVS2_INSTALL_ROOT" "$DAVS2_SOURCE_DIR"
+rm -rf "$INSTALL_ROOT" "$STANDALONE_INSTALL_ROOT" "$STANDALONE_SOURCE_DIR" "$PACKAGE_ROOT" \
+  "$UAVS3D_INSTALL_ROOT" "$UAVS3D_SOURCE_DIR" "$DAVS2_INSTALL_ROOT" "$DAVS2_SOURCE_DIR"
 mkdir -p "$INSTALL_ROOT" "$RUNTIME_ROOT" "$UAVS3D_INSTALL_ROOT"
 
 git init "$UAVS3D_SOURCE_DIR" >/dev/null
@@ -312,16 +316,17 @@ export PKG_CONFIG_PATH="$(IFS=:; echo "${PKG_CONFIG_PATH_ENTRIES[*]}")${PKG_CONF
 export LDFLAGS="-L$ENCODER_INSTALL_ROOT/lib -L$UAVS3D_INSTALL_ROOT/lib${LDFLAGS:+ $LDFLAGS}"
 export CPPFLAGS="${CPPFLAGS_ENTRIES[*]}${CPPFLAGS:+ $CPPFLAGS}"
 
+rm -rf "$STANDALONE_SOURCE_DIR" "$STANDALONE_INSTALL_ROOT"
+cp -R "$SOURCE_DIR" "$STANDALONE_SOURCE_DIR"
+
 pushd "$SOURCE_DIR" >/dev/null
 
 CONFIGURE_FLAGS=(
-  --prefix="$INSTALL_ROOT"
   --arch="$([[ "$TARGET_ARCH" == "osx-arm64" ]] && echo arm64 || echo x86_64)"
   --target-os=darwin
   --cc=clang
   --pkg-config="$PKG_CONFIG_BIN"
   --pkg-config-flags=--static
-  --enable-shared
   --enable-pthreads
   --enable-static
   --disable-doc
@@ -354,7 +359,7 @@ if [[ "$ENABLE_LIBDAVS2" == true ]]; then
   CONFIGURE_FLAGS+=(--enable-libdavs2)
 fi
 
-if ! ./configure "${CONFIGURE_FLAGS[@]}"; then
+if ! ./configure --prefix="$INSTALL_ROOT" "${CONFIGURE_FLAGS[@]}" --enable-shared; then
   if [[ -f ffbuild/config.log ]]; then
     echo "===== ffbuild/config.log (tail 400) =====" >&2
     tail -n 400 ffbuild/config.log >&2
@@ -368,6 +373,55 @@ make -j"$CPU_COUNT"
 make install
 
 popd >/dev/null
+
+pushd "$STANDALONE_SOURCE_DIR" >/dev/null
+if ! ./configure --prefix="$STANDALONE_INSTALL_ROOT" "${CONFIGURE_FLAGS[@]}" \
+  --disable-shared --enable-static; then
+  if [[ -f ffbuild/config.log ]]; then
+    echo "===== standalone ffbuild/config.log (tail 400) =====" >&2
+    tail -n 400 ffbuild/config.log >&2
+  else
+    echo "Standalone ffbuild/config.log was not generated" >&2
+  fi
+  exit 1
+fi
+bash "$SCRIPT_DIR/verify_encoder_config.sh" config_components.h "$SOFTWARE_ENCODERS"
+make -j"$CPU_COUNT"
+make install
+popd >/dev/null
+
+expected_arch=x86_64
+if [[ "$TARGET_ARCH" == "osx-arm64" ]]; then expected_arch=arm64; fi
+for executable in ffmpeg ffprobe; do
+  executable_path="$STANDALONE_INSTALL_ROOT/bin/$executable"
+  if [[ ! -s "$executable_path" ]]; then
+    echo "Missing expected standalone FFmpeg executable: $executable_path" >&2
+    exit 1
+  fi
+  actual_arch="$(lipo -archs "$executable_path")"
+  if [[ "$actual_arch" != "$expected_arch" ]]; then
+    echo "Unexpected architecture in standalone executable $executable: $actual_arch" >&2
+    exit 1
+  fi
+  while IFS= read -r dependency; do
+    case "$dependency" in
+      /usr/lib/*|/System/Library/*) ;;
+      *)
+        echo "Standalone executable has a non-system dynamic dependency: $executable -> $dependency" >&2
+        otool -L "$executable_path" >&2
+        exit 1
+        ;;
+    esac
+  done < <(otool -L "$executable_path" | tail -n +2 | awk '{print $1}')
+  codesign --force --sign - "$executable_path"
+  "$executable_path" -version >/dev/null
+done
+rm -f -- "$STANDALONE_ARTIFACT_PATH"
+(
+  cd "$STANDALONE_INSTALL_ROOT/bin"
+  zip -qj "$STANDALONE_ARTIFACT_PATH" ./ffmpeg ./ffprobe
+)
+echo "Created standalone artifact: $STANDALONE_ARTIFACT_PATH"
 
 for executable in ffmpeg ffprobe; do
   source_path="$INSTALL_ROOT/bin/$executable"

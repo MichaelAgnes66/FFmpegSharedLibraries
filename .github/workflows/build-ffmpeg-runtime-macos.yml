@@ -83,6 +83,43 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Verify standalone executables
+        id: verify-standalone
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          ROOT="$RUNNER_TEMP/$WORK_ROOT_DIR"
+          set -euo pipefail
+          PACKAGE="$(mktemp -d "$ROOT/standalone-verify.XXXXXX")"
+          unzip -q "$ROOT/artifacts/ffmpeg-runtime-${{ matrix.arch }}-$LICENSE_FLAVOR-standalone-$FFMPEG_VERSION.zip" -d "$PACKAGE"
+          expected_arch="x86_64"
+          if [ "${{ matrix.arch }}" = "osx-arm64" ]; then expected_arch="arm64"; fi
+          for executable in "$PACKAGE/ffmpeg" "$PACKAGE/ffprobe"; do
+            actual_arch="$(lipo -archs "$executable")"
+            if [ "$actual_arch" != "$expected_arch" ]; then
+              echo "Unexpected architecture in $executable: $actual_arch" >&2
+              exit 1
+            fi
+            while IFS= read -r dependency; do
+              case "$dependency" in
+                /usr/lib/*|/System/Library/*) ;;
+                *)
+                  echo "Unexpected non-system dependency in $executable: $dependency" >&2
+                  exit 1
+                  ;;
+              esac
+            done < <(otool -L "$executable" | tail -n +2 | awk '{print $1}')
+            "$executable" -version >/dev/null
+          done
+
+      - name: Upload standalone artifact
+        if: ${{ !cancelled() && steps.verify-standalone.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-runtime-${{ matrix.arch }}-${{ env.LICENSE_FLAVOR }}-standalone-${{ env.FFMPEG_VERSION }}
+          path: ${{ runner.temp }}/ffmpeg-runtime-build/artifacts/ffmpeg-runtime-${{ matrix.arch }}-${{ env.LICENSE_FLAVOR }}-standalone-${{ env.FFMPEG_VERSION }}.zip
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Verify static ZIP
         id: verify-static
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

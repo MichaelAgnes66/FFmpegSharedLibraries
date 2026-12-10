@@ -101,6 +101,31 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Verify standalone executables
+        id: verify-standalone
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          ROOT="$(cygpath -u "$RUNNER_TEMP/$WORK_ROOT_DIR")"
+          PACKAGE="$(mktemp -d "$ROOT/standalone-verify.XXXXXX")"
+          unzip -q "$ROOT/artifacts/ffmpeg-runtime-win64-$LICENSE_FLAVOR-standalone-$FFMPEG_VERSION.zip" -d "$PACKAGE"
+          if find "$PACKAGE" -type f -iname '*.dll' | grep -q .; then
+            echo "Standalone package unexpectedly contains DLL files" >&2
+            exit 1
+          fi
+          "$PACKAGE/ffmpeg.exe" -version > /dev/null
+          "$PACKAGE/ffprobe.exe" -version > /dev/null
+
+      - name: Upload standalone artifact
+        if: ${{ !cancelled() && steps.verify-standalone.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-runtime-win64-${{ env.LICENSE_FLAVOR }}-standalone-${{ env.FFMPEG_VERSION }}
+          path: ${{ runner.temp }}\ffmpeg-runtime-build\artifacts\ffmpeg-runtime-win64-${{ env.LICENSE_FLAVOR }}-standalone-${{ env.FFMPEG_VERSION }}.zip
+          if-no-files-found: error
+          retention-days: 14
+
   build-win-arm64-runtime:
     name: Build FFmpeg Runtime [win-arm64]
     runs-on: windows-11-arm
@@ -204,5 +229,30 @@ jobs:
         with:
           name: ffmpeg-runtime-win-arm64-${{ env.LICENSE_FLAVOR }}-static-${{ env.FFMPEG_VERSION }}
           path: ${{ runner.temp }}\ffmpeg-runtime-build\artifacts\ffmpeg-runtime-win-arm64-${{ env.LICENSE_FLAVOR }}-static-${{ env.FFMPEG_VERSION }}.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Verify standalone executables
+        id: verify-standalone
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          ROOT="$(cygpath -u "$RUNNER_TEMP/$WORK_ROOT_DIR")"
+          PACKAGE="$(mktemp -d "$ROOT/standalone-verify.XXXXXX")"
+          unzip -q "$ROOT/artifacts/ffmpeg-runtime-win-arm64-$LICENSE_FLAVOR-standalone-$FFMPEG_VERSION.zip" -d "$PACKAGE"
+          if find "$PACKAGE" -type f -iname '*.dll' | grep -q .; then
+            echo "Standalone package unexpectedly contains DLL files" >&2
+            exit 1
+          fi
+          "$PACKAGE/ffmpeg.exe" -version > /dev/null
+          "$PACKAGE/ffprobe.exe" -version > /dev/null
+
+      - name: Upload standalone artifact
+        if: ${{ !cancelled() && steps.verify-standalone.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-runtime-win-arm64-${{ env.LICENSE_FLAVOR }}-standalone-${{ env.FFMPEG_VERSION }}
+          path: ${{ runner.temp }}\ffmpeg-runtime-build\artifacts\ffmpeg-runtime-win-arm64-${{ env.LICENSE_FLAVOR }}-standalone-${{ env.FFMPEG_VERSION }}.zip
           if-no-files-found: error
           retention-days: 14

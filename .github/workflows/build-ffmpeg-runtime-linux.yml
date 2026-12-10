@@ -93,6 +93,43 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Verify standalone executables
+        id: verify-standalone
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          ROOT="$RUNNER_TEMP/$WORK_ROOT_DIR"
+          set -euo pipefail
+          PACKAGE="$(mktemp -d "$ROOT/standalone-verify.XXXXXX")"
+          unzip -q "$ROOT/artifacts/ffmpeg-runtime-${{ matrix.arch }}-$LICENSE_FLAVOR-standalone-$FFMPEG_VERSION.zip" -d "$PACKAGE"
+          expected_elf="AArch64"
+          if [ "${{ matrix.arch }}" = "linux-x64" ]; then expected_elf="Advanced Micro Devices X86-64"; fi
+          for executable in "$PACKAGE/ffmpeg" "$PACKAGE/ffprobe"; do
+            machine="$(readelf -h "$executable" | awk '/Machine:/{sub(/^.*Machine:[[:space:]]*/, ""); print}')"
+            if [ "$machine" != "$expected_elf" ]; then
+              echo "Unexpected ELF architecture in $executable: $machine" >&2
+              exit 1
+            fi
+            if readelf -l "$executable" | grep -q 'INTERP'; then
+              echo "Unexpected PT_INTERP in standalone executable: $executable" >&2
+              exit 1
+            fi
+            if readelf -d "$executable" 2>/dev/null | grep -q '(NEEDED)'; then
+              echo "Unexpected dynamic dependency in standalone executable: $executable" >&2
+              exit 1
+            fi
+            bash tools/verify_linux_glibc.sh "$executable"
+            "$executable" -version >/dev/null
+          done
+
+      - name: Upload standalone artifact
+        if: ${{ !cancelled() && steps.verify-standalone.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-runtime-${{ matrix.arch }}-${{ env.LICENSE_FLAVOR }}-standalone-${{ env.FFMPEG_VERSION }}
+          path: ${{ runner.temp }}/ffmpeg-runtime-build/artifacts/ffmpeg-runtime-${{ matrix.arch }}-${{ env.LICENSE_FLAVOR }}-standalone-${{ env.FFMPEG_VERSION }}.zip
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Verify static ZIP
         id: verify-static
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
