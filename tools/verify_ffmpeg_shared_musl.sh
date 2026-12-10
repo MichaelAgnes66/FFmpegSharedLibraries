@@ -72,6 +72,18 @@ for library in "${libraries[@]}"; do
   check_dependencies "$stage/$library"
 done
 check_dependencies "$stage/libgcc_s.so.1"
+for executable in ffmpeg ffprobe; do
+  if [[ ! -x "$stage/$executable" ]]; then
+    echo "Missing shared runtime executable: $executable" >&2
+    exit 1
+  fi
+  if ! readelf -d "$stage/$executable" | grep -F '$ORIGIN' >/dev/null; then
+    echo "Missing relocatable \$ORIGIN runpath in $executable" >&2
+    exit 1
+  fi
+  check_dependencies "$stage/$executable"
+  "$stage/$executable" -version >/dev/null
+done
 
 gcc -O2 -Wall -Wextra -static-libgcc \
   -I"$work_root/install/include" \

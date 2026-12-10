@@ -70,7 +70,9 @@ jobs:
               exit 1
             fi
           done
-          bash tools/verify_linux_glibc.sh "$PACKAGE"/*.so.*
+          bash tools/verify_linux_glibc.sh "$PACKAGE"/*.so.* "$PACKAGE/ffmpeg" "$PACKAGE/ffprobe"
+          "$PACKAGE/ffmpeg" -version >/dev/null
+          "$PACKAGE/ffprobe" -version >/dev/null
           gcc -O2 -Wall -Wextra -I"$ROOT/install/include" -I"$ROOT/subtitle-install/include" -I"$ROOT/disc-install/include" tools/verify_runtime.c \
             "$PACKAGE/libavformat.so.63" \
             "$PACKAGE/libavcodec.so.63" \

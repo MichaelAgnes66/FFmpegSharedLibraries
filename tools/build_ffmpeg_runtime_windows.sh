@@ -456,7 +456,6 @@ fi
 CONFIGURE_FLAGS+=(
   --pkg-config="$PKG_CONFIG_BIN"
   --pkg-config-flags=--static
-  --disable-programs
   --disable-doc
   --disable-debug
   --disable-autodetect
@@ -529,6 +528,15 @@ build_ffmpeg() (
 
 build_ffmpeg "$SOURCE_DIR" "$INSTALL_ROOT" --enable-shared --disable-static
 
+for executable in ffmpeg.exe ffprobe.exe; do
+  source_path="$INSTALL_ROOT/bin/$executable"
+  if [[ ! -f "$source_path" ]]; then
+    echo "Missing expected FFmpeg executable: $source_path" >&2
+    exit 1
+  fi
+  cp "$source_path" "$RUNTIME_ROOT/$executable"
+done
+
 for library_name in "${LIBRARY_NAMES[@]}"; do
   source_path="$INSTALL_ROOT/bin/$library_name"
   if [[ ! -f "$source_path" ]]; then
@@ -574,6 +582,9 @@ done
   echo "Bundled DLLs:"
   find "$RUNTIME_ROOT" -maxdepth 1 -type f -name '*.dll' -print | sort
   echo
+  echo "Bundled executables:"
+  find "$RUNTIME_ROOT" -maxdepth 1 -type f \( -name ffmpeg.exe -o -name ffprobe.exe \) -print | sort
+  echo
   echo "Dependency report:"
   for dll in "$RUNTIME_ROOT"/*.dll; do
     echo "## $(basename "$dll")"
@@ -604,11 +615,11 @@ done
 rm -f -- "$ARTIFACT_PATH"
 (
   cd "$PACKAGE_ROOT"
-  zip -qj "$ARTIFACT_PATH" ./*.dll
+  zip -qj "$ARTIFACT_PATH" ./*.dll ./ffmpeg.exe ./ffprobe.exe
 )
 echo "Created artifact: $ARTIFACT_PATH"
 
-build_ffmpeg "$STATIC_SOURCE_DIR" "$STATIC_INSTALL_ROOT" --disable-shared --enable-static
+build_ffmpeg "$STATIC_SOURCE_DIR" "$STATIC_INSTALL_ROOT" --disable-shared --enable-static --disable-programs
 bash "$SCRIPT_DIR/package_ffmpeg_static.sh" windows "$FFMPEG_VERSION" "$LICENSE_FLAVOR" \
   "$WORK_ROOT" "$STATIC_INSTALL_ROOT" "$STATIC_SOURCE_DIR/ffbuild/config.mak" \
   "$ARTIFACT_ROOT/${PACKAGE_NAME/-shared-/-static-}.zip" "$TARGET_ARCH"
